@@ -1,26 +1,41 @@
-// main.ts — news-image-20261125 entrypoint (Node 22, stdlib only).
-// COPY-ONLY: it copies the committed entry.png into the output directory.
-// It never runs draw.py: the grader runs this file read-only as user 65534,
-// so any write beside the repo (or any attempt to regenerate the image)
-// would fail. draw.py is a local build tool only.
+// main.ts — entrypoint for news-image-20261125 (Node 22, stdlib only).
+//
+// What it does: copy the front-page image this repository already holds
+// (entry.png, drawn at build time by draw.py) into the grader's output
+// folder. Nothing is generated here and nothing is fetched: the program
+// reads one committed file and writes it once.
+//
+// Why copy-only: the grader runs this file as user 65534 with the repo
+// mounted read-only, so any attempt to redraw the picture in place would
+// fail on a write. draw.py is a local build tool and never runs here.
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const src = join(here, "entry.png");
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+const repoRoot = dirname(fileURLToPath(import.meta.url));
+const committedImage = join(repoRoot, "entry.png");
+const outputFolder = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+const destination = join(outputFolder, "entry.png");
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47];
+const ONE_MIB = 1024 * 1024;
 
-mkdirSync(outDir, { recursive: true });
-const bytes = readFileSync(src);
-if (bytes.length < 8 || bytes[0] !== 0x89 || bytes[1] !== 0x50 ||
-    bytes[2] !== 0x4e || bytes[3] !== 0x47) {
-  throw new Error("entry.png is not a PNG file");
+mkdirSync(outputFolder, { recursive: true });
+
+const imageBytes = readFileSync(committedImage);
+const looksLikePng = PNG_SIGNATURE.every(
+  (byte, index) => imageBytes[index] === byte,
+);
+if (imageBytes.length < PNG_SIGNATURE.length || !looksLikePng) {
+  throw new Error("entry.png does not start with a PNG signature");
 }
-if (bytes.length > 1024 * 1024) {
-  throw new Error(`entry.png is ${bytes.length} bytes, over the 1 MiB limit`);
+if (imageBytes.length > ONE_MIB) {
+  throw new Error(
+    `entry.png is ${imageBytes.length} bytes, over the 1 MiB limit`,
+  );
 }
-copyFileSync(src, join(outDir, "entry.png"));
-const hash = createHash("sha256").update(bytes).digest("hex");
-console.log(`entry.png ${bytes.length} bytes sha256 ${hash}`);
+
+copyFileSync(committedImage, destination);
+const digest = createHash("sha256").update(imageBytes).digest("hex");
+console.log(`copied entry.png (${imageBytes.length} bytes, sha256 ${digest})`);
+console.log(`destination: ${destination}`);
